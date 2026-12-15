@@ -1,9 +1,11 @@
 ---
-title: "5 Essential Steps to Get Started with OpenAI API in 2024"
+title: "OpenAI API Tutorial for Beginners: Get Started in 5 Steps"
 publishedAt: '2024-06-20'
-image: "/public/sumo-home.png"
-summary: "​Start your OpenAI API journey with these 5 essential steps. From account setup and pricing to code integration, get started with ease and confidence."
+updatedAt: '2026-12-15'
+summary: "How to use the OpenAI API, step by step: create an account, understand token pricing, generate an API key, test in the Playground, and call it from Python or Node.js."
 ---
+
+**Quick answer:** to use the OpenAI API, create an account at platform.openai.com, add billing, generate an API key, store it in the `OPENAI_API_KEY` environment variable, install the official SDK (`pip install openai` or `npm install openai`) and call `client.responses.create()` with a model name and your input.
 
 OpenAI APIs offer powerful capabilities to create intelligent applications, but diving into their features can be overwhelming for a beginner. This guide will walk you through five fundamental steps you need to get started with OpenAI API, helping you understand the essential aspects from account creation to code integration. 
 
@@ -60,18 +62,18 @@ Descriptive names help you manage multiple API keys efficiently, especially if y
 Upon generating a new API key, ensure to copy it immediately as it will be the only time it is visible. If you fail to copy it, you will need to generate a new one.
 
 ### Pass Key as Bearer Token in Request Authentication Header
-When making API requests, the API key should be passed as a Bearer token in the request's authentication header.
+When making raw HTTP requests, the API key is passed as a Bearer token in the `Authorization` header. The official SDKs do this for you.
 
 ### Securely Store API Key, Especially in Web Apps
-It is critical to securely store your API key, particularly in web-based applications where it may become visible in the code. Improper storage can lead to security breaches.
+It is critical to securely store your API key. Keep it in an environment variable or secrets manager, and never ship it in browser code, where anyone can read it. Call the API from your server instead.
 
 ## Playground
 
 ### Excellent for Beginners
 The OpenAI Playground is an invaluable tool for beginners to get hands-on experience with the API.
 
-### Create Custom Assistants and Chat Setups
-In the Playground, you can create custom chat assistants and standard chat setups, giving you complete control over the API parameters.
+### Try Prompts and Settings Before Writing Code
+In the Playground, you can try prompts, system instructions and tools, giving you complete control over the API parameters before you write any code.
 
 ### Control API Aspects like Model Selection, Parameters
 The Playground allows you to experiment with various settings such as model selection and parameter adjustments, helping you understand the API's responses to different prompts.
@@ -93,68 +95,54 @@ OpenAI has developed specialized libraries for both Python and Node.js, facilita
 
 #### Python Integration
 
-##### Install OpenAI Library Using pip
-To start, install the OpenAI library in your Python project using pip:
+##### Install the OpenAI Library Using pip
 ```bash
 pip install openai
 ```
 
-##### Import OpenAI Library
-Next, import the library into your project:
-```python
-import openai
+##### Set Your API Key as an Environment Variable
+Never paste your key into source code. The SDK reads it from `OPENAI_API_KEY` automatically:
+```bash
+export OPENAI_API_KEY="your-api-key"
 ```
 
-##### Create New OpenAI Instance
-Create a new instance of OpenAI in your code:
+##### Make Your First Request
+The Responses API is OpenAI's primary API for generating text:
 ```python
-openai.api_key = 'YOUR_API_KEY'
-```
+from openai import OpenAI
 
-##### Input API Key
-Ensure you securely input your API key:
-```python
-response = openai.Completion.create(
-  engine="davinci",
-  prompt="Translate the following English text to French: 'Hello, how are you?'",
-  max_tokens=60
+client = OpenAI()  # reads OPENAI_API_KEY from the environment
+
+response = client.responses.create(
+    model="gpt-5.5",  # any current model from platform.openai.com/docs/models
+    input="Translate the following English text to French: 'Hello, how are you?'",
 )
-print(response)
+print(response.output_text)
 ```
 
 #### Node.js Integration
 
-##### Install OpenAI Library Using npm
-For Node.js, install the OpenAI library using npm:
+##### Install the OpenAI Library Using npm
 ```bash
 npm install openai
 ```
 
-##### Import OpenAI Library
-Import the library into your Node.js project:
+##### Make Your First Request
+With `OPENAI_API_KEY` set in your environment, create a client and call the Responses API (save as `index.mjs` to use top-level `await`):
 ```javascript
-const openai = require('openai');
-```
+import OpenAI from "openai";
 
-##### Create New OpenAI Instance
-Create a new instance:
-```javascript
-const api = new openai({});
-```
+const client = new OpenAI(); // reads OPENAI_API_KEY from the environment
 
-##### Input API Key
-Input your API key securely:
-```javascript
-api.apiKey = 'YOUR_API_KEY';
-
-api.Completion.create({
-  engine: "davinci",
-  prompt: "Translate the following English text to French: 'Hello, how are you?'",
-  maxTokens: 60
-}).then(response => {
-  console.log(response.data);
+const response = await client.responses.create({
+  model: "gpt-5.5",
+  input: "Translate the following English text to French: 'Hello, how are you?'",
 });
+
+console.log(response.output_text);
 ```
+
+The older Chat Completions API (`client.chat.completions.create`) is still supported, so you will see it in many existing tutorials. The `openai.Completion` and `davinci` code from older guides no longer works.
 
 ### Includes Helper Functions and Documentation
 Both libraries come with helper functions and exhaustive documentation to assist you in leveraging the API effectively.

@@ -6,7 +6,19 @@ import { CustomMDX } from "@/components/mdx";
 import Sidebar from "@/components/explora-sidebar";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { baseUrl } from "@/sitemap";
+import fs from "fs";
+import path from "path";
+import { absoluteUrl, baseUrl } from "@/sitemap";
+
+// Frontmatter images like /images/javascript-frameworks.png do not exist in
+// /public, which produced a broken og:image. Only use files that exist.
+function resolveImage(image?: string) {
+  if (!image) return null;
+  const rel = image.replace(/^\/?(public\/)?/, "");
+  return fs.existsSync(path.join(process.cwd(), "public", rel))
+    ? `${baseUrl}/${rel}`
+    : null;
+}
 
 // Generate static params for all exploration routes
 export async function generateStaticParams() {
@@ -49,19 +61,33 @@ export function generateMetadata({ params }: { params: { slug: string[] } }) {
     ? exploration.metadata.summary || "Overview summary"
     : chapter?.metadata.summary || "Chapter description";
 
-  const ogImage = exploration.metadata.image
-    ? `${baseUrl}${exploration.metadata.image}`
-    : `/og?title=${encodeURIComponent(title)}`;
+  const url = absoluteUrl(`explora/${params.slug.join("/")}`);
+  const ogImage =
+    resolveImage(chapter?.metadata.image) ||
+    resolveImage(exploration.metadata.image) ||
+    `${baseUrl}/opengraph-image`;
+  const publishedTime =
+    chapter?.metadata.publishedAt || exploration.metadata.publishedAt;
+  const modifiedTime =
+    chapter?.metadata.updatedAt ||
+    exploration.metadata.updatedAt ||
+    publishedTime;
 
   return {
     title,
     description,
+    alternates: { canonical: url },
+    authors: [{ name: "Sumit Mor", url: absoluteUrl("") }],
     openGraph: {
       title,
       description,
       type: "article",
-      url: `${baseUrl}/explora/${params.slug.join("/")}`,
-      images: [{ url: ogImage }],
+      locale: "en_US",
+      siteName: "Sumit Mor",
+      url,
+      publishedTime,
+      modifiedTime,
+      images: [{ url: ogImage, width: 1200, height: 630, alt: title }],
     },
     twitter: {
       card: "summary_large_image",
@@ -70,6 +96,67 @@ export function generateMetadata({ params }: { params: { slug: string[] } }) {
       images: [ogImage],
     },
   };
+}
+
+function StructuredData({
+  exploration,
+  chapter,
+  slug,
+}: {
+  exploration: ReturnType<typeof getExplorations>[number];
+  chapter?: ReturnType<typeof getExplorations>[number]["chapters"][number];
+  slug: string[];
+}) {
+  const seriesUrl = absoluteUrl(`explora/${exploration.exploration}`);
+  const url = absoluteUrl(`explora/${slug.join("/")}`);
+  const meta = chapter ? chapter.metadata : exploration.metadata;
+  const published = meta.publishedAt || exploration.metadata.publishedAt;
+
+  const article: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    headline: meta.title,
+    description: meta.summary,
+    url,
+    mainEntityOfPage: url,
+    image: `${baseUrl}/opengraph-image`,
+    author: { "@type": "Person", name: "Sumit Mor", url: absoluteUrl("") },
+    isPartOf: chapter
+      ? {
+          "@type": "CreativeWorkSeries",
+          name: exploration.metadata.title,
+          url: seriesUrl,
+        }
+      : undefined,
+  };
+  if (published) {
+    article.datePublished = published;
+    article.dateModified = meta.updatedAt || published;
+  }
+
+  const crumbs = [
+    { name: "Explora", item: absoluteUrl("explora") },
+    { name: exploration.metadata.title, item: seriesUrl },
+    ...(chapter ? [{ name: chapter.metadata.title, item: url }] : []),
+  ];
+  const breadcrumb = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: crumbs.map((c, i) => ({
+      "@type": "ListItem",
+      position: i + 1,
+      name: c.name,
+      item: c.item,
+    })),
+  };
+
+  return (
+    <script
+      type="application/ld+json"
+      suppressHydrationWarning
+      dangerouslySetInnerHTML={{ __html: JSON.stringify([article, breadcrumb]) }}
+    />
+  );
 }
 
 // Page component for individual exploration or chapter
@@ -110,13 +197,20 @@ export default function Page({ params }: { params: { slug: string[] } }) {
         <main className="sm:p-2 w-[100%] sm:w-[80%] h-full mx-auto text-left">
           <div className="flex flex-col min-h-full">
             <div className="flex-grow px-8 py-6">
+              {(isOverview || chapter) && (
+                <StructuredData
+                  exploration={exploration}
+                  chapter={chapter}
+                  slug={slug}
+                />
+              )}
               {isOverview ? (
                 <>
-                  <h2
+                  <h1
                     className={`${canela.className} text-5xl mb-10 text-grey leading-[54px]`}
                   >
                     {exploration.metadata.title || "Overview Title"}
-                  </h2>
+                  </h1>
                   <article
                     className={`${canela_th.className} prose prose-lg prose-img:rounded-lg prose-headings:font-semibold prose-a:text-tealBright hover:prose-a:underline`}
                   >
@@ -125,11 +219,11 @@ export default function Page({ params }: { params: { slug: string[] } }) {
                 </>
               ) : chapter ? (
                 <>
-                  <h2
+                  <h1
                     className={`${canela.className} text-5xl mb-10 text-grey leading-[54px]`}
                   >
                     {chapter.metadata.title || `Chapter ${chapter.slug}`}
-                  </h2>
+                  </h1>
                   <article className="prose prose-lg prose-img:rounded-lg prose-headings:font-semibold prose-a:text-tealBright hover:prose-a:underline">
                     <CustomMDX source={chapter.content} />
                   </article>

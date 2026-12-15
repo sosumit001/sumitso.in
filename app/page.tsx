@@ -10,7 +10,13 @@ import Footer from "./components/footer";
 import Timeline from "./components/timeline";
 
 export const metadata: Metadata = {
-  title: "Sumit Mor.",
+  // `absolute` skips the "%s | Sumit Mor" template from the root layout
+  title: {
+    absolute: "Sumit Mor - Developer Advocate, WebAssembly & C Tutorials",
+  },
+  description:
+    "Hands-on tutorials on WebAssembly, C, React and AI APIs by Sumit Mor, Developer Advocate at VideoSDK.live. Blogs, deep-dive series and videos.",
+  alternates: { canonical: "/" },
 };
 
 const Page = () => {

@@ -3,7 +3,7 @@ import "../global.css";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Sumit Mor | Blogs",
+  title: "Blog: WebAssembly, React & AI Tutorials",
   description:
     "Discover stories, thinking, and expertise from Sumit Mor - Developer Advocate at VideoSDK.live. Explore tutorials, insights, and technical deep-dives on React, WebAssembly, and modern web development.",
   openGraph: {
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     type: "website",
     locale: "en_US",
     siteName: "Sumit Mor",
-    url: "/blogs",
+    url: "/blogs/",
   },
   twitter: {
     card: "summary_large_image",
@@ -39,7 +39,7 @@ export const metadata: Metadata = {
   creator: "Sumit Mor",
   publisher: "Sumit Mor",
   alternates: {
-    canonical: "/blogs",
+    canonical: "/blogs/",
   },
 };
 

@@ -6,7 +6,10 @@ import Article from "@/components/article";
 import { formatDate } from "@/lib/utils";
 import Header from "@/components/header";
 export const metadata: Metadata = {
-  title: "Explora +",
+  title: "Explora: Deep-Dive Tutorial Series",
+  description:
+    "Multi-chapter tutorial series on WebAssembly, object-oriented C, Go testing and JavaScript-free web development, written as I learn.",
+  alternates: { canonical: "/explora/" },
 };
 
 const Page = () => {

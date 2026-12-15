@@ -3,7 +3,7 @@ import "../global.css";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Sumit Mor | Stories",
+  title: "Stories",
   description:
     "Stories, experiences, and reflections from Sumit Mor. Tales from conferences, life experiences, and the human side of being a developer.",
   openGraph: {
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     type: "website",
     locale: "en_US",
     siteName: "Sumit Mor",
-    url: "/stories",
+    url: "/stories/",
   },
   twitter: {
     card: "summary_large_image",
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
   creator: "Sumit Mor",
   publisher: "Sumit Mor",
   alternates: {
-    canonical: "/stories",
+    canonical: "/stories/",
   },
 };
 
