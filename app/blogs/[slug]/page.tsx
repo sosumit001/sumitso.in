@@ -2,7 +2,7 @@
 // import { CustomMDX } from "@/components/mdx";
 // import { getBlogPosts } from "@/blogs/utils";
 // import { formatDate } from "@/lib/utils";
-// import { baseUrl } from "@/sitemap";
+// import { absoluteUrl } from "@/sitemap";
 // import Footer from "@/components/footer";
 // import Header from "@/components/header";
 // import Link from "next/link";
@@ -28,7 +28,7 @@
 //     summary: description,
 //     image,
 //   } = post.metadata;
-//   let ogImage = image ? image : `/blogs/${params.slug}/opengraph-image.png`;
+//   let ogImage = image ? image : `/blogs/${params.slug}/opengraph-image`;
 
 //   return {
 //     title,
@@ -88,7 +88,7 @@
 //               description: post.metadata.summary,
 //               image: post.metadata.image
 //                 ? `${baseUrl}${post.metadata.image}`
-//                 : `${baseUrl}/blogs/${post.slug}/opengraph-image.png`,
+//                 : `${baseUrl}/blogs/${post.slug}/opengraph-image`,
 //               url: `${baseUrl}/blogs/${post.slug}`,
 //               author: {
 //                 "@type": "Person",
@@ -118,7 +118,7 @@ import { notFound } from "next/navigation";
 import { CustomMDX } from "@/components/mdx";
 import { getBlogPosts } from "@/blogs/utils";
 import { formatDate } from "@/lib/utils";
-import { baseUrl } from "@/sitemap";
+import { absoluteUrl } from "@/sitemap";
 import Footer from "@/components/footer";
 import Header from "@/components/header";
 import Link from "next/link";
@@ -141,24 +141,32 @@ export function generateMetadata({ params }) {
   const {
     title,
     publishedAt: publishedTime,
+    updatedAt: modifiedTime,
     summary: description,
-    image,
   } = post.metadata;
 
+  const url = absoluteUrl(`blogs/${post.slug}`);
   // Always use the dynamically generated OpenGraph image
   // This ensures we get the custom-designed OG image for each blog post
-  const ogImage = `${baseUrl}/blogs/${params.slug}/opengraph-image.png`;
+  // `output: "export"` writes the generated image without an extension,
+  // so the real file is .../opengraph-image (not .../opengraph-image.png)
+  const ogImage = `${url}opengraph-image`;
 
   return {
     title,
     description,
+    alternates: { canonical: url },
+    authors: [{ name: "Sumit Mor", url: absoluteUrl("") }],
     openGraph: {
       title,
       description,
       type: "article",
       locale: "en_US",
+      siteName: "Sumit Mor",
       publishedTime,
-      url: `${baseUrl}/blogs/${post.slug}`, // Use absolute URL for the page
+      modifiedTime: modifiedTime || publishedTime,
+      authors: ["Sumit Mor"],
+      url,
       images: [
         {
           url: ogImage, // Correctly uses the absolute URL
@@ -203,13 +211,16 @@ export default function Blog({ params }) {
               "@type": "BlogPosting",
               headline: post.metadata.title,
               datePublished: post.metadata.publishedAt,
-              dateModified: post.metadata.publishedAt,
+              dateModified:
+                post.metadata.updatedAt || post.metadata.publishedAt,
               description: post.metadata.summary,
-              image: `${baseUrl}/blogs/${post.slug}/opengraph-image.png`,
-              url: `${baseUrl}/blogs/${post.slug}`,
+              image: `${absoluteUrl(`blogs/${post.slug}`)}opengraph-image`,
+              url: absoluteUrl(`blogs/${post.slug}`),
+              mainEntityOfPage: absoluteUrl(`blogs/${post.slug}`),
               author: {
                 "@type": "Person",
-                name: "Sumit Mor", // Changed from "My Portfolio"
+                name: "Sumit Mor",
+                url: absoluteUrl(""),
               },
             }),
           }}
@@ -219,7 +230,9 @@ export default function Blog({ params }) {
         </h1>
         <div className="flex justify-between items-center mt-2 mb-8 text-sm">
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            {formatDate(post.metadata.publishedAt)}
+            {post.metadata.updatedAt
+              ? `Updated ${formatDate(post.metadata.updatedAt)}`
+              : formatDate(post.metadata.publishedAt)}
           </p>
         </div>
         <article className="prose prose-lg prose-img:rounded-lg prose-headings:font-semibold prose-a:text-tealBright hover:prose-a:underline mx-auto max-w-none">

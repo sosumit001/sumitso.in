@@ -1,8 +1,7 @@
 ---
-title: Out of Memory—and Out of Luck? WebAssembly Memory Management
+title: "WebAssembly Memory Management: Linear Memory & malloc"
 publishedAt: "2025-07-03"
-summary: "WebAssembly-powered web app—once sleek and fast—starts misbehaving. Unexpected crashes, weird visual glitches, maybe even a cryptic “out of memory” error haunting your console. You scramble to debug, but nothing jumps out."
-image: "/images/javascript-frameworks.png"
+summary: "How WebAssembly linear memory works, how malloc and free manage the Wasm heap, when memory grows, and how to debug out-of-memory errors and leaks."
 ---
 
 It's 2 a.m. and your WebAssembly-powered web app—once sleek and fast—starts misbehaving. Unexpected crashes, weird visual glitches, maybe even a cryptic “out of memory” error haunting your console. You scramble to debug, but nothing jumps out. Did you run out of Wasm memory? Is there a memory leak? Or is heap management silently sabotaging your application behind the scenes?

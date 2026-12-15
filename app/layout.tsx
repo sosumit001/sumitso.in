@@ -4,9 +4,16 @@ import { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { canela_th } from "./lib/fonts";
 import SomeT from "./components/@ui/some-text";
+import { baseUrl } from "./sitemap";
 
 export const metadata: Metadata = {
-  title: "Sumit Mor - Developer Advocate & Content Creator",
+  // Resolves every relative canonical / OG URL against the indexed host
+  metadataBase: new URL(baseUrl),
+  title: {
+    default: "Sumit Mor - Developer Advocate & Content Creator",
+    // Child pages set a short title; the brand is appended for the SERP
+    template: "%s | Sumit Mor",
+  },
   description:
     "Developer Advocate at VideoSDK.live & Content Creator sharing journey in tech through blogs, videos, and tutorials. Connecting AI, Tech & society",
   openGraph: {
@@ -18,7 +25,7 @@ export const metadata: Metadata = {
     siteName: "Sumit Mor",
     images: [
       {
-        url: "https://sumitso.in/opengraph-image.png",
+        url: "https://sumitso.in/opengraph-image",
         width: 1200,
         height: 630,
         alt: "Sumit Mor - Developer Advocate & Content Creator",
@@ -30,7 +37,19 @@ export const metadata: Metadata = {
     title: "Sumit Mor - Developer Advocate & Content Creator",
     description:
       "Developer Advocate at VideoSDK.live & Content Creator sharing journey in tech through blogs, videos, and tutorials. Connecting AI, Tech & society",
-    images: ["https://sumitso.in/opengraph-image.png"],
+    images: ["https://sumitso.in/opengraph-image"],
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      // Allow full-length snippets and large image previews in results
+      "max-snippet": -1,
+      "max-image-preview": "large",
+      "max-video-preview": -1,
+    },
   },
 };
 

@@ -1,8 +1,11 @@
 ---
-title: "Abstract Data Type in C"
-summary: "Object-oriented programming in ANSI-C is a disciplined approach that implements information hiding, inheritance, and polymorphism by leveraging standard C features like structures and function pointers"
+title: "Abstract Data Type (ADT) in C: Definition & Example"
+summary: "What is an abstract data type in C? Learn how ADTs hide data behind a header file, with a complete Point ADT example using opaque pointers in ANSI C."
 ---
 
+## 1. What Is an Abstract Data Type (ADT) in C?
+
+An abstract data type (ADT) in C is a type defined by the operations you can perform on it, not by how its data is stored. In C you build one by declaring the type and its functions in a header file (`.h`) and hiding the actual `struct` inside a source file (`.c`), so client code can only work with the data through those functions. The full Point example in section 5 shows exactly this.
 
 An Abstract Data Type represents a generic data object with a well-defined set of logical properties and behavioral characteristics that are independent of implementation details. Rather than focusing on how data is stored internally, an ADT specifies what operations can be performed on data and what those operations should accomplish.
 

@@ -5,6 +5,7 @@ import Header from "@/components/header";
 import Footer from "@/components/footer";
 import { canela_regu } from "@/lib/fonts";
 import { formatDate } from "../utils";
+import { absoluteUrl, baseUrl } from "@/sitemap";
 
 // Remove a leading H1 and an immediate horizontal rule (---) from MDX content
 function stripTopHeadingAndHr(mdx: string) {
@@ -34,19 +35,21 @@ export function generateMetadata({ params }) {
     image,
   } = post.metadata;
 
-  let ogImage = image
-    ? `https://sumitso.in${image}`
-    : `https://sumitso.in/og?title=${encodeURIComponent(title)}`;
+  const url = absoluteUrl(`stories/${post.slug}`);
+  // There is no /og route in this static export; fall back to the
+  // per-story opengraph-image generated next to this page.
+  let ogImage = image ? `${baseUrl}${image}` : `${url}opengraph-image`;
 
   return {
     title,
     description,
+    alternates: { canonical: url },
     openGraph: {
       title,
       description,
       type: "article",
       publishedTime,
-      url: `https://sumitso.in/stories/${post.slug}`,
+      url,
       images: [
         {
           url: ogImage,
