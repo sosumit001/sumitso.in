@@ -1,0 +1,89 @@
+---
+title: "Counting per Day: Rollups, Recounts and Snapshots"
+summary: "How d1-metrics turns a one-row-per-event query into daily numbers: wrapping the query, recounting the last three days every hour, storing every split once, and why MRR needs a different kind of metric."
+image: "/explora/building-d1-metrics/ch04-rollup-cells.webp"
+---
+
+By now there's a metric file with a query in it, and a `rollups` table waiting for numbers. This chapter is about the part in between: the refresh that reads your app's database and writes one number per day. It's the only code in d1-metrics that touches your app's tables, so I wanted it to be boring, cheap and hard to get wrong.
+
+All of it lives in two files: <SomeT text="src/content.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/content.ts" /> runs the queries, and <SomeT text="src/rollups.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/rollups.ts" /> decides what to count and saves the results.
+
+## Wrapping your query
+
+A metric's query returns one row per event. d1-metrics never edits it. Instead, it puts it inside a bigger query that does the counting:
+
+```sql
+WITH m AS (
+  SELECT created_at, plan FROM workspaces  -- your query
+)
+SELECT date(m.created_at / 1000, 'unixepoch') AS day,
+       m.plan AS "group",
+       count(*) AS value
+FROM m
+WHERE m.created_at >= unixepoch(date('now', '-2 days')) * 1000
+GROUP BY 1, 2
+```
+
+Three things happen here. `date(...)` turns each row's time into a day. That's where `time_unit` from the last chapter matters: milliseconds get divided by 1000, seconds don't, and text dates are used as they are. The `WHERE` keeps only the days being counted, and SQLite is smart enough to push that filter into your query, so with an index on the time column it reads only those rows. And `GROUP BY` does the counting inside D1, so a refresh sends back a few dozen small rows, not thousands of events.
+
+If the metric has `sum: credits`, `count(*)` becomes `total(m.credits)`. That's the whole difference between counting and adding up.
+
+Every day is in **UTC**. I went back and forth on this one. A dashboard in your own timezone feels nicer, but then "yesterday" means something different for each person looking at it, and the stored numbers would have to be counted once per timezone. UTC is the same for everyone, and the dashboard says so.
+
+## Recounting the last three days
+
+The obvious design is to count each day once, at midnight, and never touch it again. It's also wrong for real apps. Rows arrive late. A user deletes their account. A payment goes from `pending` to `paid` an hour after it was created. If yesterday's count is frozen at midnight, it stays wrong forever.
+
+So every hour, the refresh counts the **last 3 days** of each metric again and replaces what was stored. That catches almost every late change, and it's still small: 3 days of rows instead of 90.
+
+![Every hour the last 3 of 90 days are counted again; after a metric's query changes, all 90 days are counted once](/explora/building-d1-metrics/ch04-recount-window.webp)
+
+The other case is when the query itself changes. That's the hash from chapter 3: if the hash stored in `metric_state` doesn't match the metric's current hash, the old numbers came from a different query. So the refresh throws them all away and counts the **last 90 days** in one go. The same happens the first time a metric is counted, so a new metric shows up with three months of history, not an empty chart.
+
+Saving is one batch: delete the recounted days, insert the new rows, update the hash.
+
+```js
+await store.batch([
+  rebuild
+    ? deleteAllDays(metric)
+    : deleteDaysFrom(metric, firstDay),
+  ...inserts,
+  saveHash(metric),
+]);
+```
+
+A D1 batch runs as one transaction, so a dashboard opened halfway through a refresh sees either the old numbers or the new ones, never a mix. Deleting first matters too. If a plan had two signups yesterday and both were deleted, a plain "update the rows we got back" would leave the old 2 in place, because the recount simply has no row for that plan anymore.
+
+One small D1 thing I ran into here: a statement can have at most 100 bound values. Each rollup row has 6, so the inserts go in chunks of 16 rows.
+
+## Storing every split once
+
+Here's a choice that made the dashboard side much simpler. When a metric has `group_by: plan` and `segment: workspace_type`, a dashboard might ask for any of these: all signups, signups per plan, only real workspaces, or real workspaces per plan. Instead of counting each one when someone asks, the refresh stores all of them:
+
+![The query's five rows for one day become stored totals: all workspaces, each plan, real workspaces only, and real workspaces per plan](/explora/building-d1-metrics/ch04-rollup-cells.webp)
+
+An empty string in `segment_key` or `group_key` means "all". That's why a blank value in your data is stored as `(none)` instead: `''` is taken. Picking "Real" in the dashboard's filter is just a different `WHERE segment_key = 'real'` on the rollups. Nothing is recounted, and your app's database isn't touched.
+
+Every day in the window also gets a total row, even if it's 0. Otherwise a day with no signups would look the same as a day that was never counted.
+
+## Events and snapshots
+
+The first version had one kind of metric, and it worked well until I tried to chart MRR.
+
+Signups are **events**. Every workspace has a `created_at`, so I can count any past day whenever I like. MRR isn't like that. It's "the sum of what every active subscription pays, right now". The `subscriptions` table has today's state, not last Tuesday's. If someone cancelled yesterday, their row says `cancelled` now, and there's no way to ask the table what MRR was before that.
+
+So a metric can say `kind: snapshot`. Its query has no time column, and each refresh runs it once and records the answer as today's value. Over time, that builds up a history that the table itself never kept.
+
+![Left, an events metric has a bar for every day. Right, a snapshot metric only has values from the day it was added](/explora/building-d1-metrics/ch04-events-vs-snapshot.webp)
+
+The catch is honest and visible: a snapshot's chart starts on the day you added it. The days before are shown as "not recorded" rather than 0, because 0 would be a lie. And when a snapshot's query changes, its old history is cleared, since numbers from the old query can't be compared with the new ones.
+
+There's a third kind, `list`, for things like "latest signups". Those rows aren't counted at all; they're kept as they are, and the dashboard shows them as a table.
+
+## When one metric breaks
+
+The refresh goes through the metrics one by one. D1 runs one query at a time anyway, so doing them in parallel wouldn't help. If a query fails, maybe because a column was renamed in the app, that metric is skipped, the error is saved, and the refresh moves on to the next one. One broken metric shouldn't stop the other twenty from updating.
+
+The saved error shows up on the Setup page next to the metric's name, so you don't have to dig through Worker logs to find out why a chart stopped moving. The refresh also keeps track of how many rows D1 read, which feeds the cost meter on that same page.
+
+Next up: **Read-only by design**. The SQL page lets people type their own queries against your app's database, and this is how I made sure those queries can only ever read.
