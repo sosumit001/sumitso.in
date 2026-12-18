@@ -1,0 +1,32 @@
+---
+title: "Building d1-metrics: Open-Source Analytics for Cloudflare D1"
+publishedAt: "2026-12-19"
+summary: "How I built d1-metrics, free and open-source dashboards for Cloudflare D1, from scratch: two databases, a read-only SQL guard in WebAssembly, passkeys, and an MCP server Claude can build with."
+image: "/explora/building-d1-metrics/hero.webp"
+---
+
+![The d1-metrics demo dashboard](/explora/building-d1-metrics/dashboard.webp)
+
+I run <SomeT text="SnekOps" href="https://snekops.com" /> on Cloudflare Workers, with all of its data in D1. At some point I wanted the boring, important numbers: how many people signed up this week, how many leads came in, what MRR looks like. Every one of those numbers was already sitting in my database. Getting them out was the hard part.
+
+So I built <SomeT text="d1-metrics" href="https://d1-metrics.sumitso.in" />: dashboards for a D1 database that run as a Worker in your own Cloudflare account. It's free, it's open source, and the whole thing fits Cloudflare's free plan.
+
+## What this series is
+
+This is the build log, from the first idea to the open-source release. Not a polished "here's how to do it" guide: the actual decisions, the trade-offs, and the parts I got wrong first. Each chapter covers one piece of the system, with diagrams and the real code from the <SomeT text="d1-metrics repo" href="https://github.com/sosumit001/d1-metrics" />.
+
+## The chapters
+
+1. **Why build it?** Why I didn't use a hosted tool or a BI server, and the four rules it had to follow.
+2. **Two databases, one rule.** Why dashboards never read your app's database.
+3. **A metric is one SQL file.** Metrics and dashboards as files, and the build step behind them.
+4. **Counting per day.** Daily rollups, recounts, and events compared with snapshots.
+5. **Read-only by design.** A Rust SQL parser compiled to WebAssembly, guarding every query.
+6. **Charts without a chart library.** Hand-built SVG and colour-blind-safe colours.
+7. **Sign-in.** From Cloudflare Access to passkeys.
+8. **Letting Claude read the numbers.** An MCP server, and why it never calls a model.
+9. **Letting Claude build dashboards.** Write tools, and the rules that keep them safe.
+10. **No SQL needed.** Templates, the data model, and a metric builder.
+11. **Open-sourcing it.** Fresh-clone defaults, the Deploy button, the landing page, and the launch.
+
+If you want to follow along with the real thing, you can <SomeT text="deploy your own copy" href="https://d1-metrics.sumitso.in" /> in a few clicks. Every screenshot in this series uses its demo data.

@@ -1,0 +1,105 @@
+---
+title: "Two Databases, One Rule: Keeping Dashboards Off Your App's D1"
+summary: "Why d1-metrics reads your app's D1 database once an hour and keeps daily counts in a database of its own, so opening a dashboard never touches your app's tables."
+image: "/explora/building-d1-metrics/ch02-two-databases.webp"
+---
+
+In the last chapter I wrote down four rules. The second one, "it never slows my app down", turned out to shape the whole design. Most dashboard tools work the same way: you open a dashboard, and every chart on it runs its query against the database. It's simple, and it's always up to date. It's also exactly what I didn't want.
+
+## Why "query on every view" is a problem
+
+My app's database is the one my users are writing to. Every chart that runs a query competes with them for it. One person opening one dashboard is nothing. Five teammates leaving a dashboard open, a weekly digest, a share link that an investor refreshes a few times, and now Claude asking questions too: it adds up, and it adds up on the database that actually matters.
+
+Then there's the bill. D1 charges by **rows read**, not by query. A query that counts sign-ups per day has to look at every sign-up row in the window, and without an index on the time column, at every row in the table. Here's what that means for a single chart:
+
+![What one chart costs in rows read: 10 million rows a day querying on every view, compared with about 1.2 million with an hourly refresh](/explora/building-d1-metrics/ch02-rows-read.webp)
+
+Same chart, same table. The difference is *when* the reading happens. Querying on every view ties the cost to how popular the dashboard is. Counting on a schedule ties it to the clock, which is fixed. Add an index on the time column and the refresh reads only the last few days instead of the whole table, which makes the right-hand number much smaller still.
+
+## The rule
+
+So d1-metrics uses two databases, and one rule decides which is which:
+
+![Two databases, one rule: the hourly refresh reads your app's D1 and writes daily counts to d1-metrics' own D1, which dashboards, share links, the digest and Claude read](/explora/building-d1-metrics/ch02-two-databases.webp)
+
+**Only the refresh reads your app's database.** Everything people look at reads d1-metrics' own.
+
+In the Worker's config, that's two D1 bindings:
+
+```jsonc
+"d1_databases": [
+  {
+    // Your app's database. d1-metrics only reads it.
+    "binding": "SOURCE_DB",
+    "database_name": "d1-metrics-demo"
+  },
+  {
+    // d1-metrics' own database: daily counts, people, settings.
+    "binding": "METRICS_DB",
+    "database_name": "d1-metrics-store",
+    "migrations_dir": "migrations"
+  }
+]
+```
+
+Notice that only `METRICS_DB` has a `migrations_dir`. d1-metrics creates and changes tables in its own database, and in its own database only. There's no migration it could ever run against your app's tables, because the config doesn't point it at one.
+
+## What's in d1-metrics' own database
+
+The heart of it is one table. Every metric gets one row per day:
+
+```sql
+CREATE TABLE rollups (
+  metric_id   TEXT NOT NULL,
+  day         TEXT NOT NULL,             -- 2026-12-18, UTC
+  segment_key TEXT NOT NULL DEFAULT '',  -- '' = all
+  group_key   TEXT NOT NULL DEFAULT '',  -- '' = total
+  value       INTEGER NOT NULL,
+  computed_at INTEGER NOT NULL,
+  PRIMARY KEY (metric_id, day, segment_key, group_key)
+);
+```
+
+A 30-day chart is 30 rows. A chart split by three plans is 120. Compare that with however many rows your sign-ups table has: the dashboard reads a tiny, fixed amount no matter how big your app gets.
+
+Next to it there's a `metric_state` table, which remembers a hash of each metric's query. When the hash changes, the next refresh knows the old counts mean something else now and recounts the metric's whole history. I'll come back to that in chapter 4.
+
+## The refresh
+
+The refresh is a cron trigger on the same Worker, at 7 minutes past every hour, a little away from the top of the hour, when a lot of scheduled jobs everywhere start at once.
+
+```jsonc
+"triggers": { "crons": ["7 * * * *"] }
+```
+
+Each run recounts only the **last 3 days** of each metric. Not just today, because rows arrive late, get edited or get deleted, and a count from yesterday afternoon can be wrong by this morning. Three days catches nearly all of that, while keeping the read small. A metric that's new, or whose query changed, gets its last **90 days** counted once instead.
+
+The trade-off is freshness: the numbers on a dashboard can be up to an hour old. I decided that's fine for sign-ups and revenue, as long as the dashboard is honest about it. So every dashboard says when it was counted, and there's a button for when you can't wait:
+
+![The top of a dashboard: Counted 27 min ago, next to a Refresh button](/explora/building-d1-metrics/ch02-counted.webp)
+
+**Refresh** recounts everything right away. Since it reads your app's database, it can run at most once a minute, and that limit is checked in the same SQL statement that claims the run, so two quick clicks can't both get through:
+
+```sql
+INSERT INTO refresh_runs (started_at, trigger, requested_by)
+SELECT ?1, 'manual', ?2
+WHERE NOT EXISTS (
+  SELECT 1 FROM refresh_runs
+  WHERE trigger = 'manual'
+    AND started_at > ?3  -- a minute ago
+)
+RETURNING id
+```
+
+If nothing comes back, someone else refreshed less than a minute ago, and the button says how many seconds to wait.
+
+## What this bought me
+
+With this one rule in place, the rest of the system got easier to reason about:
+
+- **Dashboards are fast**, because they read a few dozen rows from a small table.
+- **Share links are safe to hand out.** Someone refreshing a public link fifty times costs your app's database nothing.
+- **The weekly digest and Claude are cheap.** They read the same counts the dashboards do.
+- **The cost is predictable.** It depends on how many metrics you have, not on how many people look at them. The Setup page even shows the rows read each day against D1's free 5 million.
+
+Next up: **A metric is one SQL file**, where a metric comes from, and how a folder of SQL files becomes a dashboard.

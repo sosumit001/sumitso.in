@@ -192,11 +192,12 @@ export default function Page({ params }: { params: { slug: string[] } }) {
   return (
     <div className="flex flex-col">
       <Header />
-      <div className="flex relative">
+      {/* The chapter list and the text stay together, centred as a pair on wide screens. */}
+      <div className="flex relative w-full max-w-6xl mx-auto">
         <Sidebar exploration={exploration} chapterSlug={chapterSlug} />
-        <main className="sm:p-2 w-[100%] sm:w-[80%] h-full mx-auto text-left">
+        <main className="sm:p-2 w-[100%] sm:w-[80%] h-full text-left">
           <div className="flex flex-col min-h-full">
-            <div className="flex-grow px-8 py-6">
+            <div className="flex-grow px-6 sm:px-8 lg:pl-12 py-6 w-full max-w-3xl">
               {(isOverview || chapter) && (
                 <StructuredData
                   exploration={exploration}
@@ -204,10 +205,23 @@ export default function Page({ params }: { params: { slug: string[] } }) {
                   slug={slug}
                 />
               )}
+              {/* Which series, and where in it: a reader landing from search knows at once. */}
+              <p className={`${canela_th.className} text-tealBright text-lg mb-3 mt-0`}>
+                {isOverview ? (
+                  `A series in ${exploration.chapters.length} chapter${exploration.chapters.length === 1 ? "" : "s"}`
+                ) : (
+                  <>
+                    {chapter ? `Chapter ${currentChapterIndex + 1} of ${exploration.chapters.length} in ` : null}
+                    <Link href={`/explora/${exploration.exploration}`} className="hover:underline">
+                      {exploration.metadata.title}
+                    </Link>
+                  </>
+                )}
+              </p>
               {isOverview ? (
                 <>
                   <h1
-                    className={`${canela.className} text-5xl mb-10 text-grey leading-[54px]`}
+                    className={`${canela.className} text-4xl sm:text-5xl mt-0 mb-10 text-grey leading-[1.1]`}
                   >
                     {exploration.metadata.title || "Overview Title"}
                   </h1>
@@ -220,7 +234,7 @@ export default function Page({ params }: { params: { slug: string[] } }) {
               ) : chapter ? (
                 <>
                   <h1
-                    className={`${canela.className} text-5xl mb-10 text-grey leading-[54px]`}
+                    className={`${canela.className} text-4xl sm:text-5xl mt-0 mb-10 text-grey leading-[1.1]`}
                   >
                     {chapter.metadata.title || `Chapter ${chapter.slug}`}
                   </h1>
@@ -231,30 +245,39 @@ export default function Page({ params }: { params: { slug: string[] } }) {
               ) : (
                 <div>Chapter not found</div>
               )}
-              <div className="flex gap-8 justify-start mt-8 py-2 px-8">
-                {isOverview ? null : currentChapterIndex === 0 ? (
-                  <Link href={`/explora/${exploration.exploration}`}>
-                    <button className="text-tealBright">Previous</button>
-                  </Link>
+              {/* Previous and next, each naming where it goes. */}
+              <nav className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-16 mb-8" aria-label="Chapters">
+                {isOverview ? (
+                  <span />
                 ) : (
                   <Link
-                    href={`/explora/${exploration.exploration}/${prevChapter.slug}`}
+                    href={
+                      currentChapterIndex <= 0
+                        ? `/explora/${exploration.exploration}`
+                        : `/explora/${exploration.exploration}/${prevChapter!.slug}`
+                    }
+                    className="group block rounded-lg border border-titledCream p-5 hover:bg-white transition-colors no-underline"
                   >
-                    <button className="text-tealBright">Previous</button>
+                    <span className={`${canela_th.className} block text-sm text-gray-500`}>Previous</span>
+                    <span className={`${canela_regu.className} block text-lg text-grey group-hover:text-tealBright`}>
+                      {currentChapterIndex <= 0 ? "Overview" : prevChapter!.metadata.title}
+                    </span>
                   </Link>
                 )}
                 {nextChapter ? (
                   <Link
                     href={`/explora/${exploration.exploration}/${nextChapter.slug}`}
+                    className="group block rounded-lg border border-titledCream p-5 text-right hover:bg-white transition-colors no-underline"
                   >
-                    <button className="text-tealBright">Next</button>
+                    <span className={`${canela_th.className} block text-sm text-gray-500`}>
+                      {isOverview ? "Start reading" : "Next"}
+                    </span>
+                    <span className={`${canela_regu.className} block text-lg text-grey group-hover:text-tealBright`}>
+                      {nextChapter.metadata.title}
+                    </span>
                   </Link>
-                ) : (
-                  <button className="text-gray-300" disabled>
-                    Next
-                  </button>
-                )}
-              </div>
+                ) : null}
+              </nav>
             </div>
           </div>
         </main>
