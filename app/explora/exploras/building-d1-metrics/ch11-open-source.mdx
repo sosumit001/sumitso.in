@@ -1,0 +1,72 @@
+---
+title: "Open-Sourcing d1-metrics: Fresh-Clone Defaults, a Deploy Button and a Landing Page"
+summary: "What it took to turn a tool I ran for my own app into something anyone can deploy in one click: config with no IDs, a database that migrates itself, sample data, docs, CI, a clean history, and a landing page."
+image: "/explora/building-d1-metrics/ch11-landing.webp"
+---
+
+For most of its life, d1-metrics was a folder in a private repo that ran SnekOps' dashboards. It worked because I knew every setting. Open-sourcing it meant answering a harder question: what happens when someone who isn't me clones it?
+
+The honest answer, at the start, was "it breaks". So this last chapter is about everything between "it works for me" and "it works for you".
+
+## A config with no IDs
+
+The `wrangler.jsonc` at the top of the repo used to be mine: my database IDs, my Access settings, my admin email. Anyone deploying it would either hit my databases (and fail) or have to edit five things before anything worked.
+
+Now the root config is a template that works as it is. The two databases are named, but have no IDs:
+
+```jsonc
+"d1_databases": [
+  { "binding": "SOURCE_DB", "database_name": "d1-metrics-demo",
+    "migrations_dir": "demo/migrations" },
+  { "binding": "METRICS_DB", "database_name": "d1-metrics-store",
+    "migrations_dir": "migrations" }
+]
+```
+
+With no ID, Wrangler creates the database on the first deploy. There are no Access settings either, so sign-in falls back to passkeys (chapter 7). My own setup moved into `deployments/`, which git ignores, the same trick as in chapter 3.
+
+## A database that migrates itself
+
+d1-metrics' own database has 14 migrations by now. The usual way to apply them is a `wrangler d1 migrations apply` command, run by hand, after every update. That's a step people forget, and when they do, the app fails with a "no such table" error that means nothing to them.
+
+So the Worker does it itself. <SomeT text="src/migrate.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/migrate.ts" /> runs on the first request each Worker instance handles: any migration not yet applied runs, in order, each one together with its record in a single batch. The build script bundles the migration files into the code, so there's nothing to read at runtime.
+
+The detail I like is the bookkeeping. It uses Wrangler's own `d1_migrations` table, so the two always agree: a database you migrated by hand is left alone, and one the Worker migrated shows up as applied in `wrangler d1 migrations list`. And it only ever touches d1-metrics' own database. Never your app's.
+
+## The Deploy button
+
+With those two pieces, a <SomeT text="Deploy to Cloudflare" href="https://developers.cloudflare.com/workers/platform/deploy-buttons/" /> button became possible. It copies the repo into your GitHub account, creates both databases, and deploys the Worker, all in the browser.
+
+![From the Deploy button to a working dashboard: Cloudflare copies the repo and builds it, creates the two databases, the first visit migrates and asks for the admin passkey, then Fill with sample data](/explora/building-d1-metrics/ch11-deploy-flow.webp)
+
+Cloudflare's deploy screen shows a description for each database, taken from `package.json`. That's the first thing a new user reads, so I wrote them for that person, not for me: `SOURCE_DB` is "your app's database; d1-metrics only reads it", and the new one starts empty.
+
+An empty demo database is a sad first screen, though. So when the Setup page sees one, it offers **Fill with sample data**: fake workspaces and usage, enough to see every chart working. It only fills a database that has no tables at all, and it refuses a second time. Pointing d1-metrics at your real app's database is one setting, whenever you're ready.
+
+## Docs, tests and a clean history
+
+The README used to be the full manual. Now it's a front page: what it is, a screenshot, a list of what it does, and the Deploy button. The detailed setup lives in a separate <SomeT text="guide" href="https://github.com/sosumit001/d1-metrics/blob/main/docs/guide.md" />.
+
+The rest is the stuff that makes a repo feel safe to depend on. An MIT licence. A CONTRIBUTING file and a SECURITY file that says where to report a vulnerability. And a <SomeT text="GitHub Actions workflow" href="https://github.com/sosumit001/d1-metrics/blob/main/.github/workflows/test.yml" /> that runs the build, type-checks everything and runs the tests on every push and pull request. There are no test frameworks to install: the tests use Node's built-in test runner, and a small fake D1 stands in for the real one.
+
+Before making the repo public, I squashed its history into a single commit. Months of "fix", "wip" and old config weren't useful to anyone, and some of those early commits contained settings that were mine, not the project's.
+
+That's where I learned one small lesson the hard way. GitHub lets you commit with a private "noreply" address, and I copied the format from an example, numeric ID included. The ID belongs to a real account. The commit showed up on GitHub as written by a complete stranger. The fix was to use my own ID from GitHub's email settings and amend the commit. If you do this, copy the address from your settings page, not from a tutorial.
+
+## A landing page
+
+The last piece was a home for it outside GitHub: <SomeT text="d1-metrics.sumitso.in" href="https://d1-metrics.sumitso.in" />.
+
+![The d1-metrics landing page: "Dashboards for your Cloudflare D1 database", with Deploy to Cloudflare and View the code buttons](/explora/building-d1-metrics/ch11-landing.webp)
+
+It's a static page served by its own tiny Worker, from the `site/` folder in the same repo. It took more rounds than any feature in the app. The first version had too much text, then the screenshots were too big, then the fonts were. Close-ups of real parts of the product, like a single chart or the SQL page, ended up saying far more than paragraphs about them.
+
+One related fix: every page of the app itself now sends `X-Robots-Tag: noindex`. Everyone's deployment lives on its own address, and none of them should end up in search results. The landing page is the one that should.
+
+## Where it ended up
+
+d1-metrics started as "I want to see my signups without slowing down my app". It ended up as dashboards counted per day from your D1 database, read-only by design, with charts anyone can read, sign-in built in, an MCP server Claude can read and build with, and a way to make metrics without writing SQL. All of it is one Worker and one database in your own Cloudflare account.
+
+The code is on <SomeT text="GitHub" href="https://github.com/sosumit001/d1-metrics" />, and you can deploy your own copy from the <SomeT text="landing page" href="https://d1-metrics.sumitso.in" /> in a few clicks. If you build something with it, or something breaks, open an issue. I'd like to hear about it.
+
+Thanks for reading the whole series.

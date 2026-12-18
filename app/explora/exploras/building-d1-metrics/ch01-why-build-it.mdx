@@ -1,0 +1,42 @@
+---
+title: "Why I Built My Own Analytics for Cloudflare D1"
+summary: "Why hosted analytics and BI tools didn't fit an app whose data lives in Cloudflare D1, and the four rules d1-metrics was built around."
+image: "/explora/building-d1-metrics/ch01-three-ways.webp"
+---
+
+Every app reaches the point where someone asks, "so, how's it going?" For <SomeT text="SnekOps" href="https://snekops.com" />, the honest answer was: I didn't really know. Not because the numbers didn't exist. Every sign-up, every workspace, every lead and every subscription was sitting right there in D1. I just had no good way to look at them.
+
+Each question meant writing a query, running it, and squinting at a table of rows. That's fine once. It's not fine every morning.
+
+## The obvious options
+
+Before building anything, I went through what everyone else uses. There are roughly three ways to get numbers out of a D1 database, and the first two didn't sit right with me.
+
+![Three ways to get numbers out of D1](/explora/building-d1-metrics/ch01-three-ways.webp)
+
+**Hosted analytics.** You add a tracking script to your app, it sends events to someone else's servers, and you get nice charts there. The problem: my numbers already existed. Every sign-up was already a row in my `user` table. Adding a script would create a second copy of data I already had, on someone else's servers, and the two copies would slowly drift apart.
+
+**A BI tool,** like Metabase or Superset. These are great, and I've used them before. They expect to connect to your database with a connection string. D1 doesn't have one. You reach a D1 database through a Worker binding, or through Cloudflare's HTTP API, and that's it. So before the first chart, you'd need an export job that copies D1 into another database, and then a server to run the BI tool on. That's a whole pipeline to babysit, just to count sign-ups.
+
+## Next to the data
+
+The third option was the one that clicked: put the dashboards right next to the data. A Worker, in the same Cloudflare account, with its own binding to the same D1 database. No export, no second copy, no server to keep alive. The data never leaves the account it already lives in.
+
+That's what d1-metrics is. But before writing any code, I wrote down the rules it had to follow, because these ended up deciding almost everything later.
+
+## The four rules
+
+1. **Read only. Always.** d1-metrics must never be able to change my app's data. Not by a bug, not by a typo in a query, not by someone clicking the wrong button.
+2. **It never slows my app down.** Opening a dashboard shouldn't run queries against the database my users are writing to. A busy dashboard and a busy app should never compete.
+3. **It costs nothing.** It has to fit Cloudflare's free plan, and D1 bills by rows read, so it has to be careful about how much it reads.
+4. **Metrics are code.** A metric should be a SQL query I can read, keep in git and review, not something hidden in a settings screen.
+
+Some of these sound obvious. They turned out to be surprisingly hard to keep at the same time. Rule 2, for example, means dashboards can't just run a query when you open them, which is how most dashboard tools work. Solving that is what the next chapter is about.
+
+## Where this ends up
+
+Here's a preview of where all this goes: one chart from the demo dashboard you get from a fresh deploy, running on fake data. New workspaces per day for the last 30 days, split by the plan they started on.
+
+![A d1-metrics chart: new workspaces per day for 30 days, stacked by plan](/explora/building-d1-metrics/ch01-chart.webp)
+
+It looks like a simple bar chart. It isn't simple: every bar on it obeys the four rules. Next up: **Two databases, one rule**, the decision that makes rule 2 possible.

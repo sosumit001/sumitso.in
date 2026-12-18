@@ -1,0 +1,68 @@
+---
+title: "Charts Without a Chart Library: Hand-Built SVG and Colour-Blind-Safe Colours"
+summary: "Why every chart in d1-metrics is a few hundred lines of server-rendered SVG instead of a charting library, and how its five colours were chosen and checked so they still work for colour-blind readers."
+image: "/explora/building-d1-metrics/ch06-chart-hover.webp"
+---
+
+Every dashboard tool I've used ships a big charting library to the browser. For d1-metrics that felt wrong for a simple reason: the charts are all the same shape. One value per day, maybe split into a few groups. That's bars, stacked bars, bars side by side, or lines. I didn't need a library that can draw a Sankey diagram to draw thirty bars.
+
+So the charts are plain SVG, built on the server as a string, in one file: <SomeT text="src/chart.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/chart.ts" />. The page arrives with the charts already in it. Nothing to download, nothing to wait for, and it works with JavaScript turned off.
+
+![The "Signups by plan per day" card with its tooltip open on Dec 12: 8 in total, free 6, starter 2](/explora/building-d1-metrics/ch06-chart-hover.webp)
+
+## What a chart is made of
+
+A chart takes the days, a total for each, and optionally a list of groups with their values. From there it's mostly arithmetic: work out a nice axis, give each day an equal band of width, and draw.
+
+A few numbers at the top of the file decide how everything looks:
+
+```ts
+const HEIGHT = 260;
+const MAX_BAR = 24;  // bars never get fatter than this
+const GAP = 2;       // space between stacked segments
+const RADIUS = 4;    // rounded top on each bar
+```
+
+`MAX_BAR` matters more than it looks. With 7 days on a wide screen, bars would otherwise turn into slabs. Capping them keeps a week and a quarter looking like the same kind of chart.
+
+The axis picks round steps (0, 5, 10 rather than 0, 3.7, 7.4), and the left margin is sized to the widest label, so `$12,400` gets more room than `8`. When a chart fills a whole row, it's drawn wider rather than scaled up, so its text and bars stay the same size as the charts next to it.
+
+## Stacked bars with gaps
+
+In a stacked bar, each group is its own path, stacked from the bottom in a fixed order. Between two segments there's a 2px gap in the card's background colour:
+
+```ts
+// A 2px gap in the surface colour separates touching segments.
+const gap = isTop ? 0 : Math.min(GAP, Math.max(0, bottom - top - 1));
+```
+
+It's a small thing, but without it two neighbouring colours blur into each other, especially for anyone who has trouble telling them apart. Only the top segment gets the rounded corners, so a stack reads as one bar.
+
+The order is fixed on purpose: the stack is always in the same order, from the bottom up, whichever group is biggest that day. That way your eye can follow "free" along the bottom of every bar. The tooltip is the opposite: largest group first, because there you're reading numbers, not comparing heights.
+
+## Hovering, and keyboards
+
+Each day is wrapped in its own group with an invisible rectangle covering the whole band and the full height of the plot:
+
+```ts
+const col = `<rect class="hit" x="${left + i * band}" y="${PAD.top}"
+  width="${band}" height="${plotH}"/>${marks}`;
+```
+
+That rectangle is bigger than the bar, so you don't need to aim at a 2px sliver on a quiet day. The day's numbers go into `data-tip`, and a few lines of script show them in a tooltip. The same text goes into an `aria-label`, and each day can be reached with the Tab key, so a screen reader reads out the chart's name, the day and each group's number without any script at all.
+
+On most charts a day is also a link. Click a bar and you get that day's actual rows, through the same read-only guard as the SQL page.
+
+## Five colours, checked rather than picked
+
+The colours took longer than the chart code. About 1 in 12 men has some kind of colour blindness, mostly red-green, and a chart where "free" and "growth" look the same to them is simply wrong.
+
+So the palette wasn't picked by eye. Each candidate colour was run through a simulation of how it looks with protanopia and deuteranopia (the Machado, Oliveira and Fernandes model from 2009), and the distance between colours was measured in OKLab, a colour space built so that equal distances look equally different. Colours that sit next to each other in a stack had to stay at least 8 units apart in the simulated views, and 15 apart for typical vision. Every colour also needed 3:1 contrast against the card it's drawn on.
+
+![The five chart colours, orange, teal, plum, green and rose, with how they look under protanopia and deuteranopia](/explora/building-d1-metrics/ch06-palette.webp)
+
+Look at the simulated rows and the orange and green get close. That's fine, because they're never neighbours: the order is orange, teal, plum, green, rose, and each colour only needs to be clearly different from the ones beside it. That's also why the order never changes. A series keeps its colour, so filtering a chart doesn't repaint the groups that are left.
+
+Dark mode isn't the same colours flipped. It has its own five, chosen the same way and checked against the dark card instead. All of this lives in <SomeT text="src/theme.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/theme.ts" />, along with the bit I'm a little proud of: you can give d1-metrics your own brand colour on the Setup page, and it runs the same checks on it. If your colour passes, it becomes the first chart colour. If it would clash with the others for colour-blind readers, it's still used for buttons and links, but the charts keep their checked palette.
+
+Next up: **Sign-in**, from Cloudflare Access to passkeys.

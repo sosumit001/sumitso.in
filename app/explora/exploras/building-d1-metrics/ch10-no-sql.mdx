@@ -1,0 +1,66 @@
+---
+title: "No SQL Needed: Templates, a Data Model and a Metric Builder"
+summary: "How d1-metrics went from 'write a SQL file' to something a non-developer can use: templates matched against your tables, a data model that knows how tables link, and a builder that writes the query from menus."
+image: "/explora/building-d1-metrics/ch10-templates.webp"
+---
+
+Everything so far assumed you write SQL. That's fine for me, and for most people who deploy a Worker. But the people who look at dashboards are often not the people who write queries, and "ask a developer to add a metric file" is how dashboards stop growing.
+
+So the last big piece was making d1-metrics usable without SQL. It ended up as three things that build on each other: templates, a data model, and a builder.
+
+## Templates that read your tables first
+
+A blank dashboard is a bad first screen. A template is a better one, but most templates assume a schema you don't have. "Here's a SaaS dashboard!" and then half the charts are empty because your table is called `account`, not `users`.
+
+So in <SomeT text="src/templates.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/templates.ts" />, a template isn't a list of queries. It's a list of *recipes*: "sign-ups, from a table like `user`", "cancellations, from a table like `subscription` with a cancellation time". Each recipe is matched against your actual tables and columns, and the template only offers the charts your database can count:
+
+![Template cards: From your tables, 2 charts ready; Sign-ups and teams, 1 of 5 charts fit; Plans and revenue, 1 of 5 charts fit](/explora/building-d1-metrics/ch10-templates.webp)
+
+"1 of 5 charts fit" is honest, and it tells you something useful about your schema. There are five templates: one built from your tables alone, then sign-ups and teams (it fits Better Auth and similar schemas), plans and revenue, product activity, and orders and revenue.
+
+The "From your tables" one is the starter from <SomeT text="src/starter.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/starter.ts" />. It looks for tables that record when things happen, makes one per-day chart for each (up to 8), splits each by a column like `status` or `plan` when there is one, and puts the most-linked tables first, since those are usually the important ones. It also skips some tables on purpose: migrations, sessions, verification codes, API keys, anything with `token` or `secret` in its name. Those aren't things to chart, and their rows shouldn't end up on a dashboard.
+
+One detail that took a while: before saving anything, it samples each time column, to learn whether times are stored as milliseconds, seconds or text. That's the `time_unit` from chapter 3, filled in for you.
+
+## The data model: how tables connect
+
+The moment you want "credits used, by plan", you need two tables: `usage` has the credits, `workspaces` has the plan. In SQL, that's a JOIN. For someone who doesn't write SQL, it's a wall.
+
+The data model, in <SomeT text="src/model.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/model.ts" />, is d1-metrics' map of how your tables link. Links come from three places:
+
+- foreign keys your schema declares with `REFERENCES`;
+- guesses from column names: `usage.workspace_id` probably points at `workspaces.id`;
+- links you add by hand, for the ones neither of those catches, like a column called `author` holding a user's id.
+
+Guesses are never used straight away. They wait on the Data model page until someone confirms them or says they're not a link:
+
+![The Data model page suggesting usage.workspace_id → workspaces.id, guessed from the column's name, with Confirm and Not a link buttons](/explora/building-d1-metrics/ch10-data-model.webp)
+
+A wrong link would quietly make every chart that uses it wrong, so a person has to say yes once. After that, nobody has to think about JOINs again.
+
+## The builder: a sentence made of menus
+
+The builder in <SomeT text="src/builder.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/builder.ts" /> is the New metric page. It reads like a sentence: count rows (or add up a number column) of a table, per day by a time column (or as it stands now, for a snapshot), split by a column, only where some filters hold.
+
+![The New metric page: count rows of workspaces, per day by created_at, split by plan, with filters and a name](/explora/building-d1-metrics/ch10-builder.webp)
+
+Behind it, the builder writes the query you would have written. Ask for credits used, split by the workspace's plan, only where credits are more than 0, and it follows the confirmed link one step out:
+
+```sql
+SELECT t.*, u."plan" AS "workspaces_plan"
+FROM "usage" AS t
+LEFT JOIN "workspaces" AS u ON u."id" = t."workspace_id"
+WHERE t."credits" > 0
+```
+
+with `sum: credits` and `group_by: workspaces_plan` set alongside it. It's the same kind of one-row-per-event query from chapter 3, so it's counted by exactly the same code as a hand-written metric file. "Show the SQL it writes" is right there under the form, which turns out to be a nice way to learn SQL, too.
+
+Every table and column name comes from your schema and is quoted, and filter values go in as plain numbers or properly escaped strings, so a value can't break out of its quotes. And the query the builder writes still goes through the read-only guard from chapter 5 when you preview it.
+
+## Saved, not deployed
+
+A metric made in the builder, from a template, on the SQL page, or by an AI client is saved in d1-metrics' own database, in a `saved_metrics` table. It's counted and shown exactly like a file metric, but there's no deploy. Press save, and it's on the dashboard with 90 days of history.
+
+That changed who d1-metrics was for. Files are still there, and still the best way to keep metrics reviewed in git. But a team can now start, grow and rearrange a dashboard entirely from the browser.
+
+Next up, the last chapter: **Open-sourcing it**.

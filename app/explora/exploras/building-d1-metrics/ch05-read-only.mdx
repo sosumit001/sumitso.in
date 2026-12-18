@@ -1,0 +1,104 @@
+---
+title: "Read-Only by Design: A Rust SQL Parser Guarding Every Query"
+summary: "How d1-metrics lets people type their own SQL against an app's D1 database without ever letting a write through: a real SQL parser compiled to WebAssembly, four checks, and a wrapper around whatever passes."
+image: "/explora/building-d1-metrics/ch05-refused.webp"
+---
+
+Dashboards only cover the questions you thought of in advance. Sooner or later someone asks "how many of last week's signups came from Germany?", and the quickest answer is a query. So d1-metrics has a SQL page: type a query, get a table, and a chart if the result has a date and a number.
+
+That page runs on your app's real database, and that's what made it the scariest feature to build.
+
+## The problem: D1 doesn't do read-only
+
+With Postgres or MySQL I would make a database user that can only `SELECT`, and stop worrying. D1 doesn't have that. A Worker bound to a D1 database can do anything to it: read, insert, update, drop tables. There's no read-only binding to ask for.
+
+So the line between "look at data" and "change data" has to live in my code. Every query typed on the SQL page, and every query an AI client sends (more on that in chapter 8), has to be checked before it reaches D1.
+
+## Why not a regex
+
+My first instinct was the obvious one: refuse anything containing `INSERT`, `UPDATE`, `DELETE` or `DROP`. It falls apart quickly in both directions.
+
+It refuses good queries. A column called `deleted_at` or a status of `'updated'` trips it. And it misses bad ones. SQLite lets a write hide inside a query:
+
+```sql
+WITH gone AS (
+  DELETE FROM workspaces RETURNING *
+)
+SELECT count(*) FROM gone
+```
+
+On the outside that's a `SELECT`. On the inside it deletes every workspace. A text check that looks at the first word says yes, and a text check that looks for `DELETE` anywhere also refuses `SELECT deleted_at FROM users`. You can't win with patterns. You have to actually read the SQL.
+
+## A real parser, in WebAssembly
+
+So the SQL is parsed properly, by <SomeT text="datafusion-sqlparser-rs" href="https://github.com/apache/datafusion-sqlparser-rs" />, the SQL parser behind Apache DataFusion. It's written in Rust, and a package compiles it to WebAssembly, which runs fine inside a Worker. It knows SQLite's dialect, and turns the text into a tree of statements and expressions.
+
+Getting it to load took one trick. The package's own loader fetches its `.wasm` file by URL, which a Worker can't do. But Wrangler bundles `.wasm` imports directly, so <SomeT text="src/parser.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/parser.ts" /> imports the module and hands it over:
+
+```ts
+import parserModule from ".../sqlparser_rs_wasm_bg.wasm";
+
+let ready: Promise<unknown> | null = null;
+
+export async function sqliteParser(): Promise<Parse> {
+  ready ??= setUp({ module_or_path: parserModule });
+  await ready;
+  return (sql) => parse_sql("sqlite", sql) as unknown[];
+}
+```
+
+It's set up once per Worker instance, the first time someone runs a query, so the dashboards never pay for it.
+
+## Four checks
+
+With a tree in hand, <SomeT text="src/guard.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/guard.ts" /> asks four questions. A "no" to any of them stops the query with a plain sentence saying why.
+
+![Four steps: parse it as SQLite, exactly one statement, it's a query, no write anywhere inside; then it's wrapped in SELECT * FROM (query) LIMIT 1001 and run](/explora/building-d1-metrics/ch05-guard-steps.webp)
+
+The interesting one is the last. Instead of checking only the top of the tree, the guard walks every node:
+
+```ts
+const WRITES = new Set(["Insert", "Update", "Delete", "Merge"]);
+
+function findWrite(node: unknown): string | null {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findWrite(item);
+      if (found) return found;
+    }
+  } else if (node && typeof node === "object") {
+    for (const [key, value] of Object.entries(node)) {
+      if (WRITES.has(key)) return key.toUpperCase();
+      const found = findWrite(value);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+```
+
+What makes this safe is how the parser shapes its output: node types are **keys**, and names from your schema are **values**. A `Delete` node is `{ "Delete": … }`, while a column called `delete` is just the string `"delete"` somewhere inside. So `SELECT "delete" FROM t` runs, and the hidden `DELETE` from earlier doesn't:
+
+![The SQL page refusing a WITH that hides a DELETE: "Not run. This query contains a DELETE, which changes data, so it can't run here."](/explora/building-d1-metrics/ch05-refused.webp)
+
+## A belt as well as braces
+
+Whatever passes is not run as typed. It's wrapped:
+
+```sql
+SELECT * FROM (
+  <your query>
+) LIMIT 1001
+```
+
+That does two jobs. If something ever slipped past the parser, the wrapped version still has to be one `SELECT` to be valid SQL at all. And the page shows at most 1,000 rows. Asking for 1,001 is how it knows there were more, so it can say so instead of quietly cutting the table short.
+
+The guard also has a test file of its own, <SomeT text="test/guard.test.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/test/guard.test.ts" />, with the cases I worried about: writes hidden in `WITH`, two statements glued with a semicolon, `ATTACH DATABASE`, `PRAGMA`, and harmless things that look scary, like a column named `delete` or SQLite's `pragma_table_info()` function, which is a read.
+
+## Reads cost money too
+
+A read-only query can still be expensive. D1 bills by rows read, and `SELECT * FROM events` on a big table reads every row. The guard can't know that in advance, so the SQL page does the next best thing. Every query is logged in `query_runs`: who ran it, the outcome, and how many rows D1 says it read. Those numbers feed the cost meter on the Setup page, and the page itself reminds people that it runs on the app's database, so heavy queries belong in quiet moments.
+
+Only editors and admins can use the SQL page at all. Who counts as an editor, and how d1-metrics knows who you are, is chapter 7. First, the part everyone actually looks at: the charts.
+
+Next up: **Charts without a chart library**.
