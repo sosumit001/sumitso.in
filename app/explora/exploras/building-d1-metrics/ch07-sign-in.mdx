@@ -1,0 +1,78 @@
+---
+title: "Sign-In for a Self-Hosted Dashboard: From Cloudflare Access to Passkeys"
+summary: "How d1-metrics knows who you are: it started behind Cloudflare Access, then grew built-in passkeys so a one-click deploy works with nothing to configure. Plus the three roles, and the small details that keep a fresh deploy from being locked or left open."
+image: "/explora/building-d1-metrics/ch07-first-passkey.webp"
+---
+
+A dashboard of your app's signups and revenue is private by definition. So before any of the features in this series mattered, d1-metrics needed to answer one question on every request: who is this?
+
+## Version one: let Cloudflare do it
+
+At first the answer was <SomeT text="Cloudflare Access" href="https://developers.cloudflare.com/cloudflare-one/policies/access/" />. You put an Access application in front of the Worker, choose who's allowed in (an email domain, a GitHub org, a list of addresses), and Access handles the sign-in page, the identity provider and the session. By the time a request reaches the Worker, the person has already proven who they are.
+
+The tempting shortcut is to trust the email header Access adds. I didn't, because anyone who can reach the Worker another way, say its `workers.dev` address, can set that header themselves. Instead, Access also sends a signed token, a JWT, and <SomeT text="src/access.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/access.ts" /> checks it against Access's public keys:
+
+```ts
+const token = request.headers.get("Cf-Access-Jwt-Assertion");
+if (!token) return null;
+
+const { payload } = await jwtVerify(token, keys, {
+  issuer: config.teamDomain,
+  audience: config.aud,
+  algorithms: ["RS256"],
+});
+return payload.email;
+```
+
+The issuer has to be your team's Access domain and the audience has to be this exact application. A token for a different app in the same team doesn't work here.
+
+## The problem with "first, set up Access"
+
+Access is great when you already use it. I did, so for my own deployment it was no work at all. But when I started thinking about other people deploying d1-metrics, it became the biggest hurdle by far. Setting up Zero Trust, creating an application, copying a team domain and an AUD tag into the Worker's settings... before you've seen a single chart. A one-click Deploy button that ends in "now go configure Access" isn't one click.
+
+## Version two: passkeys, built in
+
+So d1-metrics now has its own sign-in, and it's the default. It uses passkeys, and nothing else: no passwords to store, and no magic links, which would have meant setting up email sending first.
+
+![The first screen on a fresh deploy: "Set up d1-metrics. You're the first one here, so you'll be the admin. Create a passkey."](/explora/building-d1-metrics/ch07-first-passkey.webp)
+
+The flow, from the top of <SomeT text="src/passkeys.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/passkeys.ts" />:
+
+- The first person to open a fresh deploy creates the admin passkey. That screen only exists while there are no passkeys at all.
+- Everyone else gets a one-time invite link from an admin. They open it and create their own passkey. A new link is also how you recover a lost one.
+- Signing in after that is one tap. Passkeys are discoverable, so there's no email to type.
+- A session is a random token in an HttpOnly cookie, kept for 30 days. The database only stores its SHA-256 hash, so a leaked copy of the database doesn't leak sessions. Invite tokens work the same way, for 7 days.
+
+The WebAuthn part itself, checking signatures and challenges, is done by <SomeT text="@simplewebauthn/server" href="https://simplewebauthn.dev" />. That's one of the places where I was happy to use a library: it's a spec with a lot of sharp edges, and getting it subtly wrong is a security bug.
+
+## Choosing between the two
+
+Which one runs is decided by two settings, and the rule is strict:
+
+```ts
+export function authMode(env): AuthMode {
+  const a = Boolean(env.ACCESS_TEAM_DOMAIN?.trim());
+  const b = Boolean(env.ACCESS_AUD?.trim());
+  return a && b ? "access" : !a && !b ? "passkeys" : "misconfigured";
+}
+```
+
+Both set: Access. Neither: passkeys. Only one: **misconfigured**, and the Worker refuses to show anything until it's fixed. I didn't want a typo in one setting to quietly fall back to a different way of signing in.
+
+![Two ways in: Cloudflare Access checks a signed token from the edge; passkeys need nothing configured. Both end with an email and a role.](/explora/building-d1-metrics/ch07-two-ways-in.webp)
+
+## Three roles
+
+Whichever way you get in, what you can do comes from d1-metrics' own `people` table. There are three roles, in <SomeT text="src/roles.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/roles.ts" />:
+
+- **Viewer**: sees dashboards, changes date ranges and filters, presses Refresh.
+- **Editor**: also uses the SQL page and builds metrics and dashboards.
+- **Admin**: also manages people and settings.
+
+Editors are the line that matters most. The SQL page and drill-downs show raw rows from your app's database, maybe emails and names. A viewer only ever sees counts.
+
+Two small rules keep a fresh deploy from going wrong. Emails in the `ADMIN_EMAILS` setting are always admins, whatever the page says, so you can't lock yourself out by accident. And if there are no admins at all, the first person in becomes one, in a single SQL statement, so two people opening a brand-new deploy at the same moment can't both end up as admin.
+
+For local development there's one more way in: a `DEV_USER_EMAIL` in `.dev.vars` signs you in as that person, but only when the address is `localhost`. That file is never deployed, and the check on the host name means it couldn't work in production even if it were.
+
+Next up: **Letting Claude read the numbers**. People were the first users of d1-metrics. AI clients were the second, and they need to sign in too.

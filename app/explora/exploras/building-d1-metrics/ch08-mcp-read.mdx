@@ -1,0 +1,67 @@
+---
+title: "Letting Claude Read the Numbers: An MCP Server Inside a Cloudflare Worker"
+summary: "How d1-metrics became an MCP server, so Claude, Cursor and other AI clients can answer questions with the same numbers as the dashboards. Why it never calls a model itself, why it has no sessions, and how an AI client signs in."
+image: "/explora/building-d1-metrics/ch08-connect.webp"
+---
+
+A dashboard answers the questions you planned for. The next question is usually a follow-up: "signups dipped on Tuesday, is that normal for a Tuesday?" Answering it with an AI assistant meant copying numbers from one tab into another.
+
+Better to let the assistant read the numbers itself. That's what the <SomeT text="Model Context Protocol" href="https://modelcontextprotocol.io" /> is for: an app describes a set of tools, and an AI client can call them. So d1-metrics grew an MCP server, at `/mcp` on the same Worker.
+
+## The rule: no model inside
+
+The first decision was what d1-metrics would *not* do. There's no "Ask AI" box in it, and it never calls a model. I didn't want to add an API key to configure, a bill for tokens, or a second place where your data gets sent.
+
+The thinking happens in the AI client you already use. d1-metrics only answers tool calls with numbers.
+
+![Claude decides which tool to call; /mcp on your Worker checks the token and role; get_metric reads the stored counts, while describe_tables, run_query and day_rows read your app's database through the guard, for editors only](/explora/building-d1-metrics/ch08-mcp-flow.webp)
+
+## Two kinds of reading
+
+The read tools split along the same line as the rest of the app.
+
+The cheap ones read the stored daily counts. `list_dashboards` says what metrics exist. `get_metric` gives one metric per day for up to 90 days, with its groups, and can narrow to one filter value. These read d1-metrics' own database, never your app's, so an AI client can call them as often as it likes. And because they read the same `rollups` table as the dashboards, Claude's answer and the chart can't disagree.
+
+The others read your app's database, so they're for editors only, just like the SQL page. `describe_tables` returns the schema and how tables link. `run_query` runs SQL through the exact guard from chapter 5. `day_rows` opens the rows behind one day of a metric, like clicking a bar. Every query an AI client runs is logged as the person it acts for, with `(AI)` after their email, so the query log shows which queries came from a person and which from their AI client.
+
+Tool descriptions turned out to matter as much as the code. A model chooses tools by reading them, so each one says plainly what it costs:
+
+```ts
+{
+  name: "get_metric",
+  description:
+    "A metric's value per day (UTC) for the last 1 to 90 days, " +
+    "from the stored counts (cheap: doesn't read the app's database). …",
+}
+```
+
+The server's instructions say the same thing up front: start with `list_dashboards`, prefer `get_metric`, and keep queries on the app's database narrow, because D1 bills rows read. The goal is that a client reaches for the stored counts first, and only writes SQL when the question needs it.
+
+## Stateless, on purpose
+
+MCP has a transport called Streamable HTTP, which allows long-lived sessions and server-sent streams. A Worker could do those, but it would mean keeping state between requests, for no benefit here. Every question d1-metrics answers fits in one request and one response.
+
+So <SomeT text="src/mcp.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/mcp.ts" /> is stateless. Each POST is one JSON-RPC message, answered with JSON. A GET, which a client would use to open a stream, gets a polite 405. The file is only the protocol; the tools themselves are passed in, which means the whole server can be tested without a Worker running.
+
+## How an AI client signs in
+
+The harder part wasn't the tools. It was sign-in. An AI client can't tap a passkey. There are two ways in, both on the Connect AI page:
+
+![The Connect AI page: paste this address into Claude's custom connectors; Claude opens a page here to sign you in with your passkey](/explora/building-d1-metrics/ch08-connect.webp)
+
+**OAuth, for Claude.** Paste the `/mcp` address into Claude as a custom connector. Claude registers itself with d1-metrics, sends you to a page on your own Worker where you sign in as usual and approve it, and gets tokens back. <SomeT text="src/oauth.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/oauth.ts" /> implements the parts of OAuth 2.1 that clients expect: dynamic registration, PKCE, and the metadata documents that tell the client where everything is. Access tokens last an hour; refresh tokens 30 days, and they change every time they're used.
+
+**Personal tokens, for everything else.** For Claude Code, Cursor or a script, you make a token on the same page and paste it into the client's settings. It's shown once, and as with sessions, only its hash is stored.
+
+Either way, the token acts as *you*, with your current role:
+
+```ts
+// Each token acts as the person who made it, with their current role:
+// change their role and the token follows; remove them and it stops working.
+```
+
+Make someone a viewer and their AI client loses the SQL tools on its next request. Remove them from People, and every token they made stops working. There's no separate permission system for AI clients to keep in sync, which means there's nothing to forget.
+
+For a while, this was where the MCP server stopped: it could read anything a person could, and change nothing. Then I wanted Claude to build me a dashboard.
+
+Next up: **Letting Claude build dashboards**.

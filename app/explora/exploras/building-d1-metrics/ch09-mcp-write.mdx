@@ -1,0 +1,66 @@
+---
+title: "Letting Claude Build Dashboards: MCP Write Tools and the Rules That Keep Them Safe"
+summary: "Giving an AI client tools that change things: which ones d1-metrics offers, which it never will, how a client knows to ask before running them, and what happened when I rebuilt SnekOps' dashboard from scratch by asking Claude."
+image: "/explora/building-d1-metrics/ch09-tools-by-role.webp"
+---
+
+Reading was safe by construction: the worst a read tool can do is cost a few rows. Writing is different. The moment an AI client can create and delete things, the questions become "which things?", "who decides?" and "what if it gets it wrong?"
+
+I still wanted it, because building a dashboard is exactly the kind of fiddly work a model is good at. Look at the tables, guess what's worth counting, write a query, check that it counts what you meant, put it on a page. So the MCP server grew to 19 tools.
+
+## The building tools
+
+The new tools follow the steps a person would take in the browser:
+
+- **`describe_tables`** to see what's in the database.
+- **`preview_metric`** to try a query: it runs the counting from chapter 4 without saving anything, and returns the daily numbers so the client can check them.
+- **`create_metric`** to save it onto a dashboard. Its description says "preview first".
+- **`create_dashboard`**, **`create_from_template`**, and **`edit_layout`** to move cards, hide them, and add or rename pages.
+- **`set_chart_style`** for stacked bars, side by side, or lines.
+- **`refresh_counts`**, the Refresh button, held to the same once-a-minute limit.
+
+Everything made this way lives in d1-metrics' own database, like a metric saved from the SQL page. No files, no deploy: it's on the dashboard as soon as the call returns, already counted for 90 days.
+
+![Viewer, editor and admin each get more tools; tools that remove things are marked; some things are never available to an AI client](/explora/building-d1-metrics/ch09-tools-by-role.webp)
+
+## What an AI client never gets
+
+The more interesting design work was the list of things left out. An AI client can never:
+
+- write to your app's database. Every tool still goes through the read-only guard;
+- change people or roles, sign-in settings, or tokens;
+- change where the daily email digest goes, or switch which database d1-metrics reads.
+
+The common thread: anything that changes *who can see what*, or *where data goes*, stays a human decision made in the browser. An AI client misreading a request and creating an extra chart is a small, visible mistake. An AI client giving someone admin, or pointing the digest at an address it found in a table, isn't.
+
+Share links were the one I went back and forth on. A share link makes a dashboard readable without signing in, which is exactly the kind of "who can see what" change I just described. I kept them, but for **admins only**, and the tool's description tells the model to make one only when the person asked for it.
+
+Two smaller rules protect work done by hand. Metrics and dashboards that come from files in the repo can't be deleted through MCP; the tool says so and suggests hiding them instead. And everything an AI client makes is recorded as made by the person, with `(AI)` after their email.
+
+## Who asks before running a tool?
+
+I had two options here. d1-metrics could have its own confirmation step: the tool returns "are you sure?", and the client has to call again. Or it could rely on the AI app, which already asks the person before running tools that change things.
+
+I went with the AI app, because it's the one showing the person what's about to happen. Each tool tells it what kind of tool it is, using MCP's annotations, in <SomeT text="src/mcp.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/mcp.ts" />:
+
+```ts
+annotations: t.changes
+  ? { readOnlyHint: false, destructiveHint: t.changes === "removes", openWorldHint: false }
+  : { readOnlyHint: true, openWorldHint: false },
+```
+
+Read tools say they only read, so a client can run them without interrupting you. Tools that add things say so. Tools that remove things, like `delete_metric`, are marked destructive, and Claude asks before running them. And `openWorldHint: false` tells the client none of this reaches outside your own deployment.
+
+## Rebuilding SnekOps from scratch
+
+The real test was my own dashboard. SnekOps' dashboards had grown messy while I tried things, so I asked Claude to delete both dashboards and start over.
+
+It couldn't, and that was the first lesson. They came from files in the repo, and the tool refused, as designed. So I deleted the files myself and deployed, and the deploy failed: the build script from chapter 3 insisted on at least one metric file and a `dashboards/main.md`. A deployment with no files had never been a thing.
+
+So that became a feature. A deployment can now start empty: the build is happy with no files, the home page sends you to the templates when there's nothing to show, and the dashboard menu says "No dashboards yet" instead of crashing (which it did, with a 500, the first time I tried).
+
+Then, on an empty deployment, Claude rebuilt it. It described the tables, previewed each query, made one dashboard with three pages (an overview, revenue and usage) and seven metrics. It also kept SnekOps' test workspaces out of the counts by excluding them in the SQL, because stored dashboards don't support filters yet. That was the one gap the exercise turned up, and it's next on the list.
+
+The whole thing took one conversation. And everything it made is ordinary: a person can open it, edit the layout, or delete it, exactly as if they'd built it by hand.
+
+Next up: **No SQL needed**, for the people who'd rather not write a query at all.
