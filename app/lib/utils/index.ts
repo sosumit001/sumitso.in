@@ -1,38 +1,23 @@
+// "Today", "3 weeks ago", "About a year ago"… for a date like 2026-12-19.
+// Counted in whole UTC days, so the answer is the same wherever the site is
+// built, and a date that's "tomorrow" in UTC still reads as today.
 export function formatDate(date: string) {
-    let currentDate = new Date();
+    const day = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+    const target = new Date(date.includes('T') ? date : `${date}T00:00:00Z`);
+    if (isNaN(target.getTime())) return '';
 
-    if (!date.includes('T')) {
-        date = `${date}T00:00:00`;
-    }
-    let targetDate = new Date(date);
-    let timeDifference = currentDate.getTime() - targetDate.getTime();
+    const daysAgo = Math.max(0, Math.round((day(new Date()) - day(target)) / (1000 * 60 * 60 * 24)));
+    const weeksAgo = Math.floor(daysAgo / 7);
+    const monthsAgo = Math.floor(daysAgo / 30); // approximate month
+    const yearsAgo = Math.floor(daysAgo / 365); // approximate year
 
-    // Difference in various time units
-    let daysAgo = Math.floor(timeDifference / (1000 * 60 * 60 * 24));
-    let weeksAgo = Math.floor(daysAgo / 7);
-    let monthsAgo = Math.floor(daysAgo / 30); // Approximate month
-    let yearsAgo = Math.floor(daysAgo / 365); // Approximate year
-
-    let formattedDate = '';
-
-    // More specific phrases for days, weeks, months, years
-    if (daysAgo === 0) {
-        formattedDate = 'Today';
-    } else if (daysAgo === 1) {
-        formattedDate = 'Yesterday';
-    } else if (daysAgo < 7) {
-        formattedDate = `${daysAgo} days ago`;
-    } else if (weeksAgo === 1) {
-        formattedDate = 'A week ago';
-    } else if (weeksAgo < 4) {
-        formattedDate = `${weeksAgo} weeks ago`;
-    } else if (monthsAgo === 1) {
-        formattedDate = 'A month ago';
-    } else if (monthsAgo < 12) {
-        formattedDate = monthsAgo >= 11 ? 'Nearly a year ago' : `${monthsAgo} months ago`;
-    } else {
-        formattedDate = yearsAgo === 1 ? 'About a year ago' : `More than ${yearsAgo} years ago`;
-    }
-
-    return formattedDate;
+    if (daysAgo === 0) return 'Today';
+    if (daysAgo === 1) return 'Yesterday';
+    if (daysAgo < 7) return `${daysAgo} days ago`;
+    if (weeksAgo === 1) return 'A week ago';
+    if (weeksAgo < 4) return `${weeksAgo} weeks ago`;
+    if (monthsAgo <= 1) return 'A month ago';
+    if (yearsAgo < 1) return monthsAgo >= 11 ? 'Nearly a year ago' : `${monthsAgo} months ago`;
+    if (yearsAgo === 1) return 'About a year ago';
+    return `More than ${yearsAgo} years ago`;
 }
