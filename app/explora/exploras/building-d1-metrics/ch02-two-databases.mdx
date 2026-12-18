@@ -24,7 +24,7 @@ So d1-metrics uses two databases, and one rule decides which is which:
 
 **Only the refresh reads your app's database.** Everything people look at reads d1-metrics' own.
 
-In the Worker's config, that's two D1 bindings:
+In the Worker's config, <SomeT text="wrangler.jsonc" href="https://github.com/sosumit001/d1-metrics/blob/main/wrangler.jsonc" />, that's two D1 bindings:
 
 ```jsonc
 "d1_databases": [
@@ -46,7 +46,7 @@ Notice that only `METRICS_DB` has a `migrations_dir`. d1-metrics creates and cha
 
 ## What's in d1-metrics' own database
 
-The heart of it is one table. Every metric gets one row per day:
+The heart of it is one table, from the <SomeT text="rollups migration" href="https://github.com/sosumit001/d1-metrics/blob/main/migrations/0004_rollup_segments.sql" />. Every metric gets one row per day:
 
 ```sql
 CREATE TABLE rollups (
@@ -72,7 +72,7 @@ The refresh is a cron trigger on the same Worker, at 7 minutes past every hour, 
 "triggers": { "crons": ["7 * * * *"] }
 ```
 
-Each run recounts only the **last 3 days** of each metric. Not just today, because rows arrive late, get edited or get deleted, and a count from yesterday afternoon can be wrong by this morning. Three days catches nearly all of that, while keeping the read small. A metric that's new, or whose query changed, gets its last **90 days** counted once instead.
+Each run, in <SomeT text="src/rollups.ts" href="https://github.com/sosumit001/d1-metrics/blob/main/src/rollups.ts" />, recounts only the **last 3 days** of each metric. Not just today, because rows arrive late, get edited or get deleted, and a count from yesterday afternoon can be wrong by this morning. Three days catches nearly all of that, while keeping the read small. A metric that's new, or whose query changed, gets its last **90 days** counted once instead.
 
 The trade-off is freshness: the numbers on a dashboard can be up to an hour old. I decided that's fine for sign-ups and revenue, as long as the dashboard is honest about it. So every dashboard says when it was counted, and there's a button for when you can't wait:
 

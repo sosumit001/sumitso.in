@@ -1,0 +1,108 @@
+---
+title: "A Metric Is One SQL File: Metrics and Dashboards as Code"
+summary: "How d1-metrics defines a metric as a single SQL file with a small header, a dashboard as a Markdown file, and checks them all in a build step before anything deploys."
+image: "/explora/building-d1-metrics/ch03-file-to-chart.webp"
+---
+
+Rule 4 from the first chapter was "metrics are code". I've used plenty of dashboard tools where a metric lives in a settings screen: you click through a form, pick a table, pick a column, and the result is stored somewhere you can't easily see. A month later nobody remembers why the number is what it is, and nobody can review a change to it.
+
+I wanted the opposite. A metric should be something I can open, read in ten seconds, keep in git, and change with a pull request.
+
+## A metric is a query with a header
+
+Here's a real metric from the demo, <SomeT text="metrics/signups_by_plan.sql" href="https://github.com/sosumit001/d1-metrics/blob/main/metrics/signups_by_plan.sql" />, simplified a little, next to the chart it turns into:
+
+![A metric file on the left: its name becomes the title, time_column gives one bar per day, and group_by gives the colours. The chart it makes on the right.](/explora/building-d1-metrics/ch03-file-to-chart.webp)
+
+The query itself is ordinary SQL, the same thing you'd type into the D1 console. The only rule is that it returns **one row per event**, not a summary. `SELECT created_at, plan FROM workspaces` gives one row per workspace, and d1-metrics does the counting per day.
+
+The header is a few comment lines on top, so the file stays valid SQL:
+
+- `name` and `description` are what the chart shows.
+- `time_column` is the column holding each row's time, and `time_unit` says how it's stored: `ms` for Unix milliseconds, `s` for seconds, or `text` for ISO dates. Different ORMs store time differently, and I didn't want to force one.
+- `group_by` splits each day by a column's values: the colours in the chart.
+- `sum` adds up a number column instead of counting rows, for things like credits used.
+- `kind: snapshot` is for things that measure "how it stands now", like MRR, instead of "what happened each day". More on that in the next chapter.
+
+The file's name becomes the metric's ID. `signups_by_plan.sql` is the metric `signups_by_plan`, and that's how dashboards refer to it.
+
+## A dashboard is a Markdown file
+
+Dashboards are Markdown files in a `dashboards` folder, with metrics placed on their own lines. Here's the start of the demo's <SomeT text="dashboards/main.md" href="https://github.com/sosumit001/d1-metrics/blob/main/dashboards/main.md" />:
+
+```
+# Growth
+
+{% filter workspace_type label="Workspaces" default="real" %}
+
+How many teams are signing up, and how many of them pay.
+
+{% number signups %}
+{% number paid_signups %}
+
+{% metric signups %}
+
+{% metric signups_by_plan %}
+
+# Revenue
+
+{% metric mrr %}
+```
+
+`{% metric %}` draws a chart, `{% number %}` shows the same metric as one big figure, and `{% filter %}` adds a dropdown at the top. Every `#` heading after the first starts a new page, shown as a tab. Everything else is just text, which is nice: a dashboard can explain itself, right next to its numbers.
+
+I deliberately kept this tiny. No layout grid, no widths, no colours. The order of the lines is the order of the cards, and the dashboard decides the rest.
+
+## The build step
+
+Here's the part I'm happiest with. The Worker never reads these files at runtime. Before every deploy, a small script, <SomeT text="scripts/build.mjs" href="https://github.com/sosumit001/d1-metrics/blob/main/scripts/build.mjs" />, reads them all and turns them into code:
+
+![From files to a deployed Worker: metric and dashboard files go through the build script, which writes generated code that wrangler bundles into the Worker](/explora/building-d1-metrics/ch03-build.webp)
+
+Wrangler runs it for me. In <SomeT text="wrangler.jsonc" href="https://github.com/sosumit001/d1-metrics/blob/main/wrangler.jsonc" />, it's the build command, and the same folders are watched during development, so editing a metric file reloads the dashboard:
+
+```jsonc
+"build": {
+  "command": "node scripts/build.mjs",
+  "watch_dir": ["metrics", "dashboards"]
+}
+```
+
+The script checks everything before a single line is deployed: the header values, that the file names are valid IDs, and that every metric a dashboard names actually exists. A mistake stops the deploy with the file and the line:
+
+![The build stopping: time_unit in paid_signups.sql must be ms, s or text, and line 5 of main.md names a metric that doesn't exist](/explora/building-d1-metrics/ch03-build-error.webp)
+
+I much prefer this to finding out from a broken chart in production. And since the error names the file, it's easy to fix even if you've never seen the code.
+
+## A hash for every query
+
+The build also gives every metric a fingerprint: a hash of everything that changes how it's counted. Here's the gist of it from <SomeT text="build.mjs" href="https://github.com/sosumit001/d1-metrics/blob/main/scripts/build.mjs" />:
+
+```js
+hash: createHash("sha256").update(
+  JSON.stringify([
+    kind, time_column, time_unit,
+    group_by, sum, sql, ...segment,
+  ]),
+).digest("hex").slice(0, 16),
+```
+
+Remember the `metric_state` table from the last chapter? This is what it stores. When I edit a metric's query and deploy, its hash changes, and the next refresh sees that the old counts were made by a different query. So it throws them away and recounts the last 90 days. Fix a bug in a query, deploy, and an hour later the whole chart is corrected. Change only the `name` or the `description`, and the hash stays the same: nothing is recounted.
+
+## Your own metrics stay out of the repo
+
+One problem showed up as soon as I used this for SnekOps: my metric files contain my table names and my queries, and the d1-metrics repo is public. So the files at the top of the repo are the demo, on fake data, and real deployments get their own folder under `deployments/`, which git ignores:
+
+```
+deployments/
+  your-app/
+    wrangler.jsonc     its own Worker name and databases
+    metrics/           your metric files
+    dashboards/        your dashboards
+```
+
+The build script takes the folder as an argument, so `node scripts/build.mjs deployments/your-app` builds from there instead. The <SomeT text="deployments README" href="https://github.com/sosumit001/d1-metrics/blob/main/deployments/README.md" /> has the details.
+
+Later on, files stopped being the only way: you can now save a metric straight from the SQL page, build one from menus, or ask Claude to make one, and those live in d1-metrics' own database instead. A deployment can even start with no files at all. But it started here, with one SQL file per metric, and that's still the clearest way to see what a metric really counts.
+
+Next up: **Counting per day**, how those one-row-per-event queries become the daily numbers in the `rollups` table.
